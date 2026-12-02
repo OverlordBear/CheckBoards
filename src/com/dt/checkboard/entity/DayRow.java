@@ -9,6 +9,8 @@ package com.dt.checkboard.entity;
  */
 public final class DayRow {
 
+    /** 点检日期，区间查询时用于按天分组。 */
+    public String date = "";
     /** 单位字段原始值（拼接后），仅用于展示和日志。 */
     public String unit = "";
     /** 各匹配字段的原始值，顺序与 FormSpec.matchColumns() 一致，主字段在前。 */

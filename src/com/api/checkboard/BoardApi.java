@@ -25,11 +25,13 @@ import java.time.format.DateTimeParseException;
  * 点检看板接口。
  * <ul>
  *   <li>GET /api/checkboard/summary?date=yyyy-MM-dd&amp;force=1</li>
+ *   <li>GET /api/checkboard/chart?date=yyyy-MM-dd&amp;end=yyyy-MM-dd&amp;days=7&amp;force=1</li>
  *   <li>GET /api/checkboard/detail?form=&amp;date=&amp;unit=&amp;limit=</li>
  *   <li>GET /api/checkboard/config</li>
  *   <li>GET /api/checkboard/image?id=</li>
  *   <li>GET /api/checkboard/imagedebug?id=</li>
- *   <li>GET /api/checkboard/page</li>
+ *   <li>GET /api/checkboard/page（图表首页）</li>
+ *   <li>GET /api/checkboard/board（完整点检看板）</li>
  * </ul>
  */
 @Path("checkboard")
@@ -55,6 +57,30 @@ public class BoardApi {
             return json(service.summary(day, fresh).toString());
         } catch (Throwable t) {
             LogUtil.error("看板概况查询失败 date=" + day, t);
+            return json(fail(t));
+        }
+    }
+
+    @GET
+    @Path("/chart")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response chart(@QueryParam("date") String date,
+                          @QueryParam("end") String end,
+                          @QueryParam("days") String days,
+                          @QueryParam("force") String force) {
+        String day = normalize(date);
+        if (day == null) {
+            return badDate(date);
+        }
+        String endDay = (end == null || end.trim().isEmpty()) ? day : normalize(end);
+        if (endDay == null) {
+            return badDate(end);
+        }
+        boolean fresh = "1".equals(force) || "true".equalsIgnoreCase(force);
+        try {
+            return json(service.chart(day, endDay, intValue(days), fresh).toString());
+        } catch (Throwable t) {
+            LogUtil.error("看板图表查询失败 date=" + day, t);
             return json(fail(t));
         }
     }
@@ -295,23 +321,28 @@ public class BoardApi {
     @Path("/page")
     @Produces("text/html;charset=UTF-8")
     public Response page() {
-        try (InputStream in = BoardApi.class.getResourceAsStream("/com/dt/checkboard/index.html")) {
+        return htmlPage("/com/dt/checkboard/web/home.html");
+    }
+
+    @GET
+    @Path("/board")
+    @Produces("text/html;charset=UTF-8")
+    public Response board() {
+        return htmlPage("/com/dt/checkboard/web/board.html");
+    }
+
+    private static Response htmlPage(String resourcePath) {
+        try (InputStream in = BoardApi.class.getResourceAsStream(resourcePath)) {
             if (in == null) {
-                return Response.ok("<h3>缺少页面文件 classbean/com/dt/checkboard/index.html</h3>")
+                return Response.ok("<h3>缺少页面文件 classbean" + resourcePath + "</h3>")
                         .type("text/html; charset=UTF-8").build();
             }
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                bos.write(buf, 0, n);
-            }
-            return Response.ok(new String(bos.toByteArray(), StandardCharsets.UTF_8))
+            return Response.ok(new String(readAll(in), StandardCharsets.UTF_8))
                     .type("text/html; charset=UTF-8")
                     .header("Cache-Control", "no-cache")
                     .build();
         } catch (Exception e) {
-            LogUtil.error("读取看板页面失败", e);
+            LogUtil.error("读取看板页面失败: " + resourcePath, e);
             return Response.ok("<h3>读取页面失败: " + e.getMessage() + "</h3>")
                     .type("text/html; charset=UTF-8").build();
         }

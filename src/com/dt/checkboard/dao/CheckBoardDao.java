@@ -55,26 +55,8 @@ public class CheckBoardDao {
             RecordSet rs = new RecordSet();
             rs.executeQuery(sql, date);
             while (rs.next()) {
-                DayRow row = new DayRow();
-                row.unitParts = new String[matchCols.size()];
-                StringBuilder unit = new StringBuilder();
-                for (int i = 0; i < matchCols.size(); i++) {
-                    String v = str(rs.getString("u" + i)).trim();
-                    row.unitParts[i] = v;
-                    if (!v.isEmpty()) {
-                        if (unit.length() > 0) {
-                            unit.append(' ');
-                        }
-                        unit.append(v);
-                    }
-                }
-                row.unit = unit.toString();
-                row.time = str(rs.getString("rtime")).trim();
-                row.results = new String[f.results.size()];
-                for (int i = 0; i < f.results.size(); i++) {
-                    row.results[i] = str(rs.getString("r" + i)).trim();
-                }
-                row.off = f.hasOffField() && f.isOffValue(str(rs.getString("roff")).trim());
+                DayRow row = readDayRow(rs, f, matchCols);
+                row.date = date;
                 row.createdDate = str(rs.getString("rcreate")).trim();
                 row.inspectorId = str(rs.getString("rins")).trim();
                 row.inspector = str(rs.getString("rname")).trim();
@@ -85,6 +67,60 @@ public class CheckBoardDao {
             throw new IllegalStateException("查询 " + f.name + " 失败: " + e.getMessage(), e);
         }
         return list;
+    }
+
+    /**
+     * 某个表单在日期区间 [startDate, endDate] 内的轻量原始行（供图表趋势统计，只含日期/单位/时间/结果/停线）。
+     */
+    public List<DayRow> rangeRows(FormSpec f, String startDate, String endDate) {
+        List<DayRow> list = new ArrayList<DayRow>();
+        List<String> matchCols = f.matchColumns();
+
+        StringBuilder cols = new StringBuilder(240);
+        cols.append("r.").append(f.dateField).append(" AS rdate");
+        for (int i = 0; i < matchCols.size(); i++) {
+            cols.append(", r.").append(matchCols.get(i)).append(" AS u").append(i);
+        }
+        cols.append(", r.").append(f.timeField).append(" AS rtime");
+        for (int i = 0; i < f.results.size(); i++) {
+            cols.append(", r.").append(f.results.get(i).field).append(" AS r").append(i);
+        }
+        if (f.hasOffField()) {
+            cols.append(", r.").append(f.offField).append(" AS roff");
+        }
+
+        String sql = "SELECT " + cols
+                + " FROM " + f.table + " r"
+                + " WHERE r." + f.dateField + " >= ? AND r." + f.dateField + " <= ?";
+        try {
+            RecordSet rs = new RecordSet();
+            rs.executeQuery(sql, startDate, endDate);
+            while (rs.next()) {
+                DayRow row = readDayRow(rs, f, matchCols);
+                row.date = str(rs.getString("rdate")).trim();
+                list.add(row);
+            }
+        } catch (Exception e) {
+            LogUtil.error("查询 " + f.name + " 区间数据失败, sql=" + sql, e);
+            throw new IllegalStateException("查询 " + f.name + " 区间数据失败: " + e.getMessage(), e);
+        }
+        return list;
+    }
+
+    private static DayRow readDayRow(RecordSet rs, FormSpec f, List<String> matchCols) {
+        DayRow row = new DayRow();
+        row.unitParts = new String[matchCols.size()];
+        for (int i = 0; i < matchCols.size(); i++) {
+            row.unitParts[i] = str(rs.getString("u" + i)).trim();
+        }
+        row.unit = FormSpec.joinParts(row.unitParts);
+        row.time = str(rs.getString("rtime")).trim();
+        row.results = new String[f.results.size()];
+        for (int i = 0; i < f.results.size(); i++) {
+            row.results[i] = str(rs.getString("r" + i)).trim();
+        }
+        row.off = f.hasOffField() && f.isOffValue(str(rs.getString("roff")).trim());
+        return row;
     }
 
     /**
@@ -255,11 +291,11 @@ public class CheckBoardDao {
     /**
      * 按「单位字段组合」统计最近一段时间的出现次数，供 /config 检查配置与实际填写是否一致。
      *
-     * <p>天车、机械压力、辊压线设备是文本单位，得把多个匹配字段放在一起看，
-     * 单独统计某个字段会把「设备名称=桥式起重机T + 线别=2线」拆散。</p>
+     * <p>保留各匹配列的原始数组 {@link UnitValueCount#parts}，避免先拼接再按空白拆词
+     * 破坏原列边界（例如字段值本身带空格时）。</p>
      */
-    public List<String[]> unitValueCounts(FormSpec f, String fromDate, int limit) {
-        List<String[]> list = new ArrayList<String[]>();
+    public List<UnitValueCount> unitValueCounts(FormSpec f, String fromDate, int limit) {
+        List<UnitValueCount> list = new ArrayList<UnitValueCount>();
         List<String> matchCols = f.matchColumns();
         if (matchCols.isEmpty()) {
             return list;
@@ -273,40 +309,61 @@ public class CheckBoardDao {
         }
         String sql = "SELECT " + cols + " FROM " + f.table
                 + " WHERE " + f.dateField + " >= ?";
-        Map<String, int[]> counts = new LinkedHashMap<String, int[]>();
+        Map<String, UnitCounter> counts = new LinkedHashMap<String, UnitCounter>();
         try {
             RecordSet rs = new RecordSet();
             rs.executeQuery(sql, fromDate);
             while (rs.next()) {
-                StringBuilder key = new StringBuilder();
+                String[] parts = new String[matchCols.size()];
+                StringBuilder tupleKey = new StringBuilder();
                 for (int i = 0; i < matchCols.size(); i++) {
                     String v = str(rs.getString(matchCols.get(i))).trim();
-                    if (!v.isEmpty()) {
-                        if (key.length() > 0) {
-                            key.append(' ');
-                        }
-                        key.append(v);
+                    parts[i] = v;
+                    if (i > 0) {
+                        tupleKey.append('\0');
                     }
+                    tupleKey.append(v);
                 }
-                String k = key.toString();
-                int[] c = counts.get(k);
+                String k = tupleKey.toString();
+                UnitCounter c = counts.get(k);
                 if (c == null) {
-                    counts.put(k, new int[]{1});
+                    counts.put(k, new UnitCounter(parts));
                 } else {
-                    c[0]++;
+                    c.count++;
                 }
             }
         } catch (Exception e) {
             LogUtil.error("统计 " + f.key + " 单位组合失败, sql=" + sql, e);
             return list;
         }
-        for (Map.Entry<String, int[]> e : counts.entrySet()) {
+        for (UnitCounter c : counts.values()) {
             if (list.size() >= limit) {
                 break;
             }
-            list.add(new String[]{e.getKey(), String.valueOf(e.getValue()[0])});
+            list.add(new UnitValueCount(FormSpec.joinParts(c.parts), c.parts, c.count));
         }
         return list;
+    }
+
+    public static final class UnitValueCount {
+        public final String value;
+        public final String[] parts;
+        public final int count;
+
+        UnitValueCount(String value, String[] parts, int count) {
+            this.value = value;
+            this.parts = parts;
+            this.count = count;
+        }
+    }
+
+    private static final class UnitCounter {
+        final String[] parts;
+        int count = 1;
+
+        UnitCounter(String[] parts) {
+            this.parts = parts;
+        }
     }
 
     private static String str(String s) {

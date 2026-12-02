@@ -192,6 +192,24 @@ public final class FormSpec {
         return u == null ? (code == null ? "" : code) : u.label;
     }
 
+    /** 把多个单位匹配字段的非空值按空格拼成可读文本，用于展示与日志。 */
+    public static String joinParts(String[] parts) {
+        if (parts == null || parts.length == 0) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            String v = p == null ? "" : p.trim();
+            if (!v.isEmpty()) {
+                if (sb.length() > 0) {
+                    sb.append(' ');
+                }
+                sb.append(v);
+            }
+        }
+        return sb.toString();
+    }
+
     public String valueLabel(String raw) {
         if (raw == null || results.isEmpty()) {
             return "";

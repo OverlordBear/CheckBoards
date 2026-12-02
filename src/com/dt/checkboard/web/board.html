@@ -18,6 +18,10 @@
   .refresh { border: 1px solid #e3e4e6; background: #fff; border-radius: 8px;
              padding: 5px 10px; font-size: 12px; color: #185FA5; cursor: pointer; }
   .refresh:disabled { opacity: .45; cursor: default; }
+  .navlink { border: 1px solid #e3e4e6; background: #fff; border-radius: 8px;
+             padding: 5px 10px; font-size: 12px; color: #1f2329; text-decoration: none;
+             display: inline-flex; align-items: center; white-space: nowrap; }
+  .navlink:hover { background: #f8f9fa; color: #185FA5; }
   .card { background: #fff; border: .5px solid rgba(0,0,0,.07); border-radius: 12px;
           padding: 13px 14px; margin-top: 10px; }
   .total { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
@@ -105,6 +109,7 @@
          color: #888780; margin-left: 6px; }
   .tag.late { background: #FAEEDA; color: #854F0B; }
   .tag.off { background: #EEF2F6; color: #475569; margin-left: 0; }
+  .tag.warn { background: #FAEEDA; color: #854F0B; margin-left: 0; }
   .items { margin-top: 8px; padding-top: 8px; border-top: .5px solid rgba(0,0,0,.07); }
   .items-t { font-size: 11px; color: #A32D2D; margin-bottom: 2px; }
   .item { padding: 3px 0; }
@@ -133,6 +138,7 @@
       <div class="sub" id="sub">加载中…</div>
     </div>
     <div class="tools">
+      <a class="navlink" id="homeLink" href="/api/checkboard/page">‹ 图表首页</a>
       <input type="date" id="date">
       <button type="button" class="refresh" id="refresh">刷新</button>
     </div>
@@ -161,7 +167,7 @@
 <script>
 (function () {
   // 按当前页面地址推导接口前缀，兼容部署在根路径或 /ec 等上下文下
-  var API = location.pathname.replace(/\/page\/?$/, '') || '/api/checkboard';
+  var API = location.pathname.replace(/\/(?:page|board)\/?$/, '') || '/api/checkboard';
   var state = { date: '', byKey: {}, pending: 0 };
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -202,9 +208,14 @@
     sheet: $('sheet'), sheetTitle: $('sheetTitle'), sheetBody: $('sheetBody')
   };
 
+  function syncLinks() {
+    if ($('cfg')) { $('cfg').href = API + '/config'; }
+    if ($('homeLink')) { $('homeLink').href = API + '/page?date=' + encodeURIComponent(state.date); }
+  }
+
   state.date = initialDate();
   el.date.value = state.date;
-  if ($('cfg')) { $('cfg').href = API + '/config'; }
+  syncLinks();
 
   // 每次请求分配一个序号，只有最新一次请求的结果允许落到页面。
   // 旧版用 loading 布尔锁，加载中切日期会直接 return：日期显示变了，数据还是旧的。
@@ -452,6 +463,7 @@
   function row(r) {
     var parts = [];
     if (r.unitLabel) { parts.push(esc(r.unitLabel)); }
+    if (r.orphan) { parts.push('<span class="tag warn">未登记编号</span>'); }
     if (r.off) {
       parts.push('<span class="tag off">' + esc(r.offLabel || '未开线') + '</span>');
     } else {
@@ -488,7 +500,8 @@
       itemHtml = '<div class="items"><div class="items-t">' + note + '</div></div>';
     }
 
-    var url = r.url ? '<a class="open" href="' + esc(r.url) + '">打开原单 ›</a>' : '';
+    var rawUrl = r.url ? resolveCtx(r.url) : '';
+    var url = rawUrl ? '<a class="open" href="' + esc(rawUrl) + '">打开原单 ›</a>' : '';
     return '<div class="row' + (r.abnormal ? ' bad' : '') + '">'
       + '<div class="row-top"><span>' + esc(r.inspector || '未知') + '</span>'
       + '<span>' + esc(r.time || '') + '</span></div>'
@@ -502,10 +515,14 @@
     return i > 0 ? location.pathname.substring(0, i) : '';
   }
 
+  function resolveCtx(u) {
+    return String(u == null ? '' : u).replace(/\{ctx\}/g, ctxPath());
+  }
+
   function pics(list) {
     if (!list || !list.length) { return ''; }
     return '<div class="pics">' + list.map(function (u) {
-      var src = String(u == null ? '' : u).replace('{ctx}', ctxPath());
+      var src = resolveCtx(u);
       return '<img class="thumb" src="' + esc(src) + '" data-full="' + esc(src)
         + '" alt="图片加载失败" loading="lazy" onerror="this.classList.add(\'broken\')">';
     }).join('') + '</div>';
@@ -529,6 +546,7 @@
   $('refresh').onclick = function () { load(true); };
   el.date.onchange = function () {
     state.date = el.date.value || today();
+    syncLinks();
     if (window.history && history.replaceState) {
       history.replaceState(null, '', location.pathname + '?date=' + state.date);
     }

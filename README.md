@@ -6,7 +6,7 @@
 2. 哪些格子有异常、结果没填、或者属于补录？
 3. 今天有哪些人真正填了表？
 
-页面是一个单文件 HTML，通过 `/api/checkboard/page` 直接输出；数据接口是同一路径下的 JAX-RS 资源。
+页面采用单文件 HTML（统一放在 `web/` 包下）：`/api/checkboard/page` 为异常与未检图表首页，`/api/checkboard/board` 为完整点检明细看板；数据接口是同一路径下的 JAX-RS 资源。
 
 ---
 
@@ -95,11 +95,13 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/summary?date=yyyy-MM-dd&force=1` | 看板主体：每张表的格子、汇总、人员清单 |
+| GET | `/chart?date=yyyy-MM-dd&end=&days=7&force=1` | 图表首页数据：排除纯记录表，统计各表当日与近 N 天未点检/异常趋势 |
 | GET | `/detail?form=&date=&unit=&limit=` | 明细；`unit` 留空 = 当天整表全部记录 |
 | GET | `/config` | 配置自检：列是否存在、单位值域、未识别值 |
 | GET | `/image?id=` | 图片代理：docid → `DocImageFile` 最新版本 → imagefileid |
 | GET | `/imagedebug?id=` | 图片解析诊断：列出该 docid 的所有版本与最终选中的 imagefileid |
-| GET | `/page` | 单文件看板页面 |
+| GET | `/page` | 异常与未检图表首页（`web/home.html`） |
+| GET | `/board` | 完整单文件点检看板（`web/board.html`） |
 
 ### 日期参数
 
@@ -251,7 +253,8 @@
    - `classbean/com/dt/checkboard/checkboard.yaml`（总控）
    - `classbean/com/dt/checkboard/checkboard-prod.yaml`（正式服）
    - `classbean/com/dt/checkboard/checkboard-test.yaml`（测试服）
-   - `classbean/com/dt/checkboard/index.html`
+   - `classbean/com/dt/checkboard/web/home.html`（图表首页）
+   - `classbean/com/dt/checkboard/web/board.html`（完整看板）
 
    IDE 经常不复制非 java 文件，覆盖 `com` 后单独看一眼。
 
@@ -262,7 +265,8 @@
 8. 验收顺序：
 
    - `/api/checkboard/config`：`profile` 与预期环境一致、`errors=[]`，11 张表 `columnsOk:true`，`unexpectedUnits` 为空。
-   - `/api/checkboard/page?date=2026-11-24`：应为 **17/25**（叉车 1、焊机 2、产线 3、天车 3、压力 2、视觉 1、辊压线设备 3、关键参数 1、异常品质 1，其余 0）。
+   - `/api/checkboard/page?date=2026-11-24`：图表首页应统计 8 张非记录表（22 格）的未点检与异常数据及趋势。
+   - `/api/checkboard/board?date=2026-11-24`：应为 **17/25**（叉车 1、焊机 2、产线 3、天车 3、压力 2、视觉 1、辊压线设备 3、关键参数 1、异常品质 1，其余 0）。
    - 右侧人员栏应出现当天填过表的人。
 
 ---
@@ -301,17 +305,18 @@
 ## 十、目录
 
 ```
-src/com/api/checkboard/BoardApi.java        REST 入口：summary/detail/config/image/imagedebug/page
+src/com/api/checkboard/BoardApi.java        REST 入口：summary/chart/detail/config/image/imagedebug/page/board
 src/com/dt/checkboard/
   config/FormSpec.java                      单表契约（单位、结果、点检项）
   config/FormConfig.java                    配置加载、校验、5 秒热加载
-  dao/CheckBoardDao.java                    当天原始行、明细、列校验
-  service/BoardService.java                 格子判定、人员汇总、配置自检
+  dao/CheckBoardDao.java                    当天/区间原始行、明细、列校验
+  service/BoardService.java                 格子判定、图表统计、人员汇总、配置自检
   entity/                                   DayRow / CheckRecord / UnitStat
   checkboard.yaml                           总控配置（active 切换 prod/test）
   checkboard-prod.yaml                      正式服看板配置
   checkboard-test.yaml                      测试服看板配置
-  index.html                                单文件看板
+  web/home.html                             异常与未检图表首页（原生 SVG）
+  web/board.html                            完整单文件点检看板
 正式服点检表数据/                            正式服 E9 导出，仅作字段对照（不再参与生成）
 测试服点检表数据/                            测试服 E9 导出，仅作字段对照（不再参与生成）
 table_sql/checkboard_index.sql              11 张表的日期索引

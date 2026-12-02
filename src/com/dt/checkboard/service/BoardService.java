@@ -10,6 +10,7 @@ import com.dt.checkboard.entity.DayRow;
 import com.dt.checkboard.entity.UnitStat;
 import com.dt.common.util.LogUtil;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -48,20 +49,59 @@ public class BoardService {
      * @param force true 表示绕过缓存，用于用户主动点刷新
      */
     public JSONObject summary(String date, boolean force) {
+        final String day = date;
+        return cached("s:" + day, force, new SupplierLike() {
+            @Override
+            public JSONObject build(FormConfig.Snapshot snap) {
+                return buildSummary(day, snap);
+            }
+        });
+    }
+
+    /**
+     * 图表首页数据：排除纯记录表，只统计「未点检」与「有异常」（未开线算已检且正常，忽略结果未填与未登记编号）。
+     */
+    public JSONObject chart(String date, String endDate, int days, boolean force) {
+        final int span = days <= 0 ? 7 : Math.min(days, 30);
+        LocalDate focus = LocalDate.parse(date);
+        LocalDate winEnd = (endDate == null || endDate.isEmpty()) ? focus : LocalDate.parse(endDate);
+        LocalDate winStart = winEnd.minusDays(span - 1L);
+        if (focus.isBefore(winStart) || focus.isAfter(winEnd)) {
+            winEnd = focus;
+            winStart = winEnd.minusDays(span - 1L);
+        }
+        final String focusStr = date;
+        final LocalDate finalStart = winStart;
+        final String startStr = winStart.toString();
+        final String endStr = winEnd.toString();
+        String cacheKey = "c:" + focusStr + ":" + endStr + ":" + span;
+        return cached(cacheKey, force, new SupplierLike() {
+            @Override
+            public JSONObject build(FormConfig.Snapshot snap) {
+                return buildChart(focusStr, finalStart, startStr, endStr, span, snap);
+            }
+        });
+    }
+
+    private JSONObject cached(String key, boolean force, SupplierLike builder) {
         FormConfig.Snapshot snap = FormConfig.get();
         if (!force) {
-            CacheEntry entry = CACHE.get(date);
+            CacheEntry entry = CACHE.get(key);
             if (entry != null && entry.expireAt > System.currentTimeMillis()
                     && entry.version == snap.version) {
                 return entry.data;
             }
         }
-        JSONObject res = buildSummary(date, snap);
+        JSONObject res = builder.build(snap);
         if (CACHE.size() >= CACHE_MAX) {
             CACHE.clear();
         }
-        CACHE.put(date, new CacheEntry(res, System.currentTimeMillis() + CACHE_TTL_MS, snap.version));
+        CACHE.put(key, new CacheEntry(res, System.currentTimeMillis() + CACHE_TTL_MS, snap.version));
         return res;
+    }
+
+    private interface SupplierLike {
+        JSONObject build(FormConfig.Snapshot snap);
     }
 
     private JSONObject buildSummary(String date, FormConfig.Snapshot snap) {
@@ -98,6 +138,7 @@ public class BoardService {
 
             try {
                 List<DayRow> rows = dao.rows(f, date);
+                fRecords = rows.size();
                 Map<String, UnitStat> byUnit = new LinkedHashMap<String, UnitStat>();
                 for (DayRow row : rows) {
                     // 先记人再看单位：单位认不出来（orphan）的记录同样是人填的
@@ -169,7 +210,6 @@ public class BoardService {
 
                     if (isDone) {
                         fDone++;
-                        fRecords += s.count;
                         if (s.bad > 0) {
                             fBad++;
                         }
@@ -245,6 +285,209 @@ public class BoardService {
         return res;
     }
 
+    private JSONObject buildChart(String focusDate, LocalDate winStart, String startDate,
+                                  String endDate, int span, FormConfig.Snapshot snap) {
+        String[] dayDates = new String[span];
+        String[] dayWeekdays = new String[span];
+        Map<String, Integer> dayIndex = new LinkedHashMap<String, Integer>();
+        for (int i = 0; i < span; i++) {
+            LocalDate d = winStart.plusDays(i);
+            String ds = d.toString();
+            dayDates[i] = ds;
+            dayWeekdays[i] = weekdayLabel(d.getDayOfWeek());
+            dayIndex.put(ds, i);
+        }
+        Integer focusDayObj = dayIndex.get(focusDate);
+        int focusIdx = focusDayObj == null ? span - 1 : focusDayObj;
+
+        int[] dayDone = new int[span];
+        int[] dayBad = new int[span];
+        int totalRequired = 0;
+        int focusDone = 0;
+        int focusBad = 0;
+        int issueForms = 0;
+        JSONArray formArr = new JSONArray();
+
+        for (FormSpec f : snap.forms) {
+            if (f.recordOnly()) {
+                continue;
+            }
+            totalRequired += f.required();
+
+            JSONObject item = new JSONObject();
+            item.put("key", f.key);
+            item.put("name", f.name);
+            item.put("table", f.table);
+            item.put("required", f.required());
+
+            try {
+                List<DayRow> rows = dao.rangeRows(f, startDate, endDate);
+                int unitSize = f.units.size();
+                Map<String, Integer> unitIndex = new LinkedHashMap<String, Integer>();
+                for (int ui = 0; ui < unitSize; ui++) {
+                    unitIndex.put(f.units.get(ui).code, ui);
+                }
+
+                UnitStat[][] grid = new UnitStat[span][unitSize];
+                for (DayRow row : rows) {
+                    String rd = row.date != null && row.date.length() > 10
+                            ? row.date.substring(0, 10) : row.date;
+                    Integer di = dayIndex.get(rd);
+                    if (di == null) {
+                        continue;
+                    }
+                    FormSpec.Unit u = f.matchUnit(row.unitParts);
+                    if (u == null) {
+                        continue;
+                    }
+                    Integer ui = unitIndex.get(u.code);
+                    if (ui == null) {
+                        continue;
+                    }
+                    UnitStat s = grid[di][ui];
+                    if (s == null) {
+                        s = new UnitStat();
+                        s.unit = u.code;
+                        grid[di][ui] = s;
+                    }
+                    s.count++;
+                    int m = minutes(row.time);
+                    if (m >= s.lastMinutes) {
+                        s.lastMinutes = m;
+                        s.last = row.time;
+                    }
+                    if (isRowBad(f, row)) {
+                        s.bad++;
+                    }
+                }
+
+                for (int di = 0; di < span; di++) {
+                    for (int ui = 0; ui < unitSize; ui++) {
+                        UnitStat s = grid[di][ui];
+                        if (s != null) {
+                            dayDone[di]++;
+                            if (s.bad > 0) {
+                                dayBad[di]++;
+                            }
+                        }
+                    }
+                }
+
+                int fDone = 0;
+                int fBad = 0;
+                JSONArray missingUnits = new JSONArray();
+                JSONArray badUnits = new JSONArray();
+                for (int ui = 0; ui < unitSize; ui++) {
+                    FormSpec.Unit u = f.units.get(ui);
+                    UnitStat s = grid[focusIdx][ui];
+                    if (s == null) {
+                        JSONObject mu = new JSONObject();
+                        mu.put("code", u.code);
+                        mu.put("label", u.label);
+                        missingUnits.add(mu);
+                    } else {
+                        fDone++;
+                        if (s.bad > 0) {
+                            fBad++;
+                            JSONObject bu = new JSONObject();
+                            bu.put("code", u.code);
+                            bu.put("label", u.label);
+                            bu.put("last", shortTime(s.last));
+                            bu.put("badRecords", s.bad);
+                            badUnits.add(bu);
+                        }
+                    }
+                }
+                int fMissing = Math.max(0, f.required() - fDone);
+                focusDone += fDone;
+                focusBad += fBad;
+                if (fMissing > 0 || fBad > 0) {
+                    issueForms++;
+                }
+                item.put("done", fDone);
+                item.put("missing", fMissing);
+                item.put("bad", fBad);
+                item.put("missingUnits", missingUnits);
+                item.put("badUnits", badUnits);
+            } catch (Exception e) {
+                item.put("error", message(e));
+                item.put("done", 0);
+                item.put("missing", f.required());
+                item.put("bad", 0);
+                item.put("missingUnits", new JSONArray());
+                item.put("badUnits", new JSONArray());
+                LogUtil.error("图表统计表单 " + f.key + " 失败", e);
+            }
+            formArr.add(item);
+        }
+
+        JSONArray trend = new JSONArray();
+        for (int i = 0; i < span; i++) {
+            JSONObject d = new JSONObject();
+            d.put("date", dayDates[i]);
+            d.put("label", dayDates[i].length() >= 10 ? dayDates[i].substring(5) : dayDates[i]);
+            d.put("weekday", dayWeekdays[i]);
+            d.put("required", totalRequired);
+            d.put("done", dayDone[i]);
+            d.put("missing", Math.max(0, totalRequired - dayDone[i]));
+            d.put("bad", dayBad[i]);
+            trend.add(d);
+        }
+
+        int totalMissing = Math.max(0, totalRequired - focusDone);
+        JSONObject total = new JSONObject();
+        total.put("forms", formArr.size());
+        total.put("required", totalRequired);
+        total.put("done", focusDone);
+        total.put("missing", totalMissing);
+        total.put("bad", focusBad);
+        total.put("normal", Math.max(0, focusDone - focusBad));
+        total.put("issueUnits", totalMissing + focusBad);
+        total.put("issueForms", issueForms);
+
+        JSONObject res = new JSONObject();
+        res.put("success", true);
+        res.put("title", snap.title);
+        res.put("profile", snap.profile);
+        res.put("date", focusDate);
+        res.put("startDate", startDate);
+        res.put("endDate", endDate);
+        res.put("days", span);
+        res.put("generatedAt", LocalTime.now().format(TIME));
+        res.put("total", total);
+        res.put("trend", trend);
+        res.put("forms", formArr);
+        res.put("configErrors", strings(snap.errors));
+        res.put("reloadError", FormConfig.reloadError());
+        return res;
+    }
+
+    private static boolean isRowBad(FormSpec f, DayRow row) {
+        if (row.off) {
+            return false;
+        }
+        for (int i = 0; i < f.results.size(); i++) {
+            String v = i < row.results.length ? row.results[i] : "";
+            if (!v.isEmpty() && !f.normalOf(i).contains(v)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String weekdayLabel(DayOfWeek dow) {
+        switch (dow) {
+            case MONDAY: return "周一";
+            case TUESDAY: return "周二";
+            case WEDNESDAY: return "周三";
+            case THURSDAY: return "周四";
+            case FRIDAY: return "周五";
+            case SATURDAY: return "周六";
+            case SUNDAY: return "周日";
+            default: return "";
+        }
+    }
+
     private static void collectPerson(Map<String, Person> people, DayRow row, String formName) {
         String id = row.inspectorId == null ? "" : row.inspectorId.trim();
         String name = row.inspector == null ? "" : row.inspector.trim();
@@ -310,7 +553,21 @@ public class BoardService {
                 o.put("time", shortTime(r.time));
                 o.put("inspector", r.inspector.isEmpty() ? r.inspectorId : r.inspector);
                 o.put("unit", r.unit);
-                o.put("unitLabel", r.unit.isEmpty() || !f.hasUnitField() ? "" : f.labelOf(r.unit));
+                FormSpec.Unit matched = f.hasUnitField() ? f.matchUnit(r.unitParts) : null;
+                String unitLabel = "";
+                boolean isOrphan = false;
+                if (f.hasUnitField()) {
+                    if (matched != null) {
+                        unitLabel = matched.label;
+                    } else {
+                        unitLabel = FormSpec.joinParts(r.unitParts);
+                        isOrphan = true;
+                    }
+                }
+                o.put("unitLabel", unitLabel);
+                if (isOrphan) {
+                    o.put("orphan", true);
+                }
                 o.put("abnormal", r.abnormal);
                 o.put("empty", r.emptyResult);
                 o.put("off", r.off);
@@ -439,13 +696,14 @@ public class BoardService {
                 JSONArray unexpected = new JSONArray();
                 JSONArray unitValues = new JSONArray();
                 if (f.hasUnitField()) {
-                    for (String[] v : dao.unitValueCounts(f, from, 30)) {
+                    for (CheckBoardDao.UnitValueCount uc : dao.unitValueCounts(f, from, 30)) {
                         JSONObject o = new JSONObject();
-                        o.put("value", v[0]);
-                        o.put("count", v[1]);
+                        o.put("value", uc.value);
+                        o.put("count", String.valueOf(uc.count));
                         unitValues.add(o);
-                        if (f.matchUnit(v[0].split("\\s+")) == null) {
-                            unexpected.add(v[0] + "（" + v[1] + " 条）");
+                        if (f.matchUnit(uc.parts) == null) {
+                            String label = uc.value.isEmpty() ? "(空)" : uc.value;
+                            unexpected.add(label + "（" + uc.count + " 条）");
                         }
                     }
                 }
