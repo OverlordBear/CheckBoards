@@ -306,29 +306,40 @@ public class BoardService {
         int focusDone = 0;
         int focusBad = 0;
         int issueForms = 0;
+        int periodMissingTotal = 0;
+        int periodBadTotal = 0;
         JSONArray formArr = new JSONArray();
 
         for (FormSpec f : snap.forms) {
             if (f.recordOnly()) {
                 continue;
             }
-            totalRequired += f.required();
+            int formReq = f.chartRequired();
+            totalRequired += formReq;
 
             JSONObject item = new JSONObject();
             item.put("key", f.key);
             item.put("name", f.name);
             item.put("table", f.table);
-            item.put("required", f.required());
+            item.put("required", formReq);
+            if (f.hasChartQuota()) {
+                item.put("quotaUnit", f.chartUnit);
+            }
 
             try {
                 List<DayRow> rows = dao.rangeRows(f, startDate, endDate);
-                int unitSize = f.units.size();
+                boolean quotaMode = f.hasChartQuota();
+                int slotCount = quotaMode ? 1 : f.units.size();
                 Map<String, Integer> unitIndex = new LinkedHashMap<String, Integer>();
-                for (int ui = 0; ui < unitSize; ui++) {
-                    unitIndex.put(f.units.get(ui).code, ui);
+                if (quotaMode) {
+                    unitIndex.put(f.chartUnit, 0);
+                } else {
+                    for (int ui = 0; ui < slotCount; ui++) {
+                        unitIndex.put(f.units.get(ui).code, ui);
+                    }
                 }
 
-                UnitStat[][] grid = new UnitStat[span][unitSize];
+                UnitStat[][] grid = new UnitStat[span][slotCount];
                 for (DayRow row : rows) {
                     String rd = row.date != null && row.date.length() > 10
                             ? row.date.substring(0, 10) : row.date;
@@ -361,59 +372,111 @@ public class BoardService {
                     }
                 }
 
-                for (int di = 0; di < span; di++) {
-                    for (int ui = 0; ui < unitSize; ui++) {
-                        UnitStat s = grid[di][ui];
-                        if (s != null) {
-                            dayDone[di]++;
+                int fPeriodMissing = 0;
+                int fPeriodBad = 0;
+                int fDone = 0;
+                int fBad = 0;
+                JSONArray missingUnits = new JSONArray();
+                JSONArray badUnits = new JSONArray();
+
+                if (quotaMode) {
+                    FormSpec.Unit quotaUnit = f.unit(f.chartUnit);
+                    String quotaLabel = quotaUnit == null ? f.chartUnit : quotaUnit.label;
+                    for (int di = 0; di < span; di++) {
+                        UnitStat s = grid[di][0];
+                        int dDone = s == null ? 0 : Math.min(formReq, s.count);
+                        int dBad = s == null ? 0 : Math.min(dDone, s.bad);
+                        int dMissing = Math.max(0, formReq - dDone);
+                        dayDone[di] += dDone;
+                        dayBad[di] += dBad;
+                        fPeriodMissing += dMissing;
+                        fPeriodBad += dBad;
+                        if (di == focusIdx) {
+                            fDone = dDone;
+                            fBad = dBad;
+                            if (dMissing > 0) {
+                                JSONObject mu = new JSONObject();
+                                mu.put("code", f.chartUnit);
+                                mu.put("label", quotaLabel + "（已检 " + dDone + "/" + formReq + " 条，缺 " + dMissing + " 条）");
+                                mu.put("missing", dMissing);
+                                missingUnits.add(mu);
+                            }
+                            if (s != null && dBad > 0) {
+                                JSONObject bu = new JSONObject();
+                                bu.put("code", f.chartUnit);
+                                bu.put("label", quotaLabel);
+                                bu.put("last", shortTime(s.last));
+                                bu.put("badRecords", s.bad);
+                                badUnits.add(bu);
+                            }
+                        }
+                    }
+                } else {
+                    for (int di = 0; di < span; di++) {
+                        int dDone = 0;
+                        int dBad = 0;
+                        for (int ui = 0; ui < slotCount; ui++) {
+                            UnitStat s = grid[di][ui];
+                            if (s != null) {
+                                dDone++;
+                                if (s.bad > 0) {
+                                    dBad++;
+                                }
+                            }
+                        }
+                        int dMissing = Math.max(0, formReq - dDone);
+                        dayDone[di] += dDone;
+                        dayBad[di] += dBad;
+                        fPeriodMissing += dMissing;
+                        fPeriodBad += dBad;
+                    }
+                    for (int ui = 0; ui < slotCount; ui++) {
+                        FormSpec.Unit u = f.units.get(ui);
+                        UnitStat s = grid[focusIdx][ui];
+                        if (s == null) {
+                            JSONObject mu = new JSONObject();
+                            mu.put("code", u.code);
+                            mu.put("label", u.label);
+                            missingUnits.add(mu);
+                        } else {
+                            fDone++;
                             if (s.bad > 0) {
-                                dayBad[di]++;
+                                fBad++;
+                                JSONObject bu = new JSONObject();
+                                bu.put("code", u.code);
+                                bu.put("label", u.label);
+                                bu.put("last", shortTime(s.last));
+                                bu.put("badRecords", s.bad);
+                                badUnits.add(bu);
                             }
                         }
                     }
                 }
 
-                int fDone = 0;
-                int fBad = 0;
-                JSONArray missingUnits = new JSONArray();
-                JSONArray badUnits = new JSONArray();
-                for (int ui = 0; ui < unitSize; ui++) {
-                    FormSpec.Unit u = f.units.get(ui);
-                    UnitStat s = grid[focusIdx][ui];
-                    if (s == null) {
-                        JSONObject mu = new JSONObject();
-                        mu.put("code", u.code);
-                        mu.put("label", u.label);
-                        missingUnits.add(mu);
-                    } else {
-                        fDone++;
-                        if (s.bad > 0) {
-                            fBad++;
-                            JSONObject bu = new JSONObject();
-                            bu.put("code", u.code);
-                            bu.put("label", u.label);
-                            bu.put("last", shortTime(s.last));
-                            bu.put("badRecords", s.bad);
-                            badUnits.add(bu);
-                        }
-                    }
-                }
-                int fMissing = Math.max(0, f.required() - fDone);
+                int fMissing = Math.max(0, formReq - fDone);
                 focusDone += fDone;
                 focusBad += fBad;
+                periodMissingTotal += fPeriodMissing;
+                periodBadTotal += fPeriodBad;
                 if (fMissing > 0 || fBad > 0) {
                     issueForms++;
                 }
                 item.put("done", fDone);
                 item.put("missing", fMissing);
                 item.put("bad", fBad);
+                item.put("periodMissing", fPeriodMissing);
+                item.put("periodBad", fPeriodBad);
+                item.put("periodIssues", fPeriodMissing + fPeriodBad);
                 item.put("missingUnits", missingUnits);
                 item.put("badUnits", badUnits);
             } catch (Exception e) {
                 item.put("error", message(e));
                 item.put("done", 0);
-                item.put("missing", f.required());
+                item.put("missing", formReq);
                 item.put("bad", 0);
+                item.put("periodMissing", 0);
+                item.put("periodBad", 0);
+                item.put("periodIssues", 0);
                 item.put("missingUnits", new JSONArray());
                 item.put("badUnits", new JSONArray());
                 LogUtil.error("图表统计表单 " + f.key + " 失败", e);
@@ -445,6 +508,12 @@ public class BoardService {
         total.put("issueUnits", totalMissing + focusBad);
         total.put("issueForms", issueForms);
 
+        JSONObject period = new JSONObject();
+        period.put("days", span);
+        period.put("missing", periodMissingTotal);
+        period.put("bad", periodBadTotal);
+        period.put("issues", periodMissingTotal + periodBadTotal);
+
         JSONObject res = new JSONObject();
         res.put("success", true);
         res.put("title", snap.title);
@@ -455,6 +524,7 @@ public class BoardService {
         res.put("days", span);
         res.put("generatedAt", LocalTime.now().format(TIME));
         res.put("total", total);
+        res.put("period", period);
         res.put("trend", trend);
         res.put("forms", formArr);
         res.put("configErrors", strings(snap.errors));

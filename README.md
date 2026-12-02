@@ -210,6 +210,8 @@
 | `offField` | 否 | 未开线/停线开关字段；命中 `offValues` 时不判结果未填或异常 |
 | `offValues` | 配了 `offField` 必填 | 视作未开线的值列表（如 `["1", "未开线"]`） |
 | `offLabel` | 否 | 看板与明细展示文案（默认 `未开线`） |
+| `chartUnit` | 否 | 图表首页专用：仅统计指定单位 `code` 的记录数（如视觉设备 `"0"` 开机） |
+| `chartRequired` | 否 | 图表首页专用：配合 `chartUnit`，每天满该条数即算检齐（如 `3`） |
 | `units[]` | 是 | `code`、`label`、`keywords`（contains 用） |
 | `results[]` | 否 | `field`、`label`、`labels`、`normal`；支持多个 |
 | `normal` | 结果表必填 | 全局正常值白名单 |

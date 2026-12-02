@@ -597,6 +597,29 @@ public final class FormConfig {
             errs.add("unitMatch=contains 时必须配 unitField（文本字段）");
         }
 
+        f.chartUnit = trim(o.getString("chartUnit"));
+        String rawChartReq = trim(o.getString("chartRequired"));
+        if (!rawChartReq.isEmpty()) {
+            try {
+                f.chartRequired = Integer.parseInt(rawChartReq);
+                if (f.chartRequired <= 0) {
+                    errs.add("chartRequired 必须为正整数");
+                }
+            } catch (NumberFormatException e) {
+                errs.add("chartRequired 必须是整数: " + rawChartReq);
+            }
+        }
+        if (!f.chartUnit.isEmpty()) {
+            if (f.unit(f.chartUnit) == null) {
+                errs.add("chartUnit 在 units 里找不到对应 code: " + f.chartUnit);
+            }
+            if (f.chartRequired <= 0 && rawChartReq.isEmpty()) {
+                f.chartRequired = 1;
+            }
+        } else if (f.chartRequired > 0) {
+            errs.add("配了 chartRequired 就必须配 chartUnit");
+        }
+
         JSONArray na = o.getJSONArray("normal");
         if (na != null) {
             for (int i = 0; i < na.size(); i++) {

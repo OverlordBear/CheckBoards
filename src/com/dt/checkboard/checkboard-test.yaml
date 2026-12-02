@@ -479,7 +479,7 @@ forms:
         normal: ["0", o（正常）, "2", T（休息）]
     imageUrl: "{ctx}/api/checkboard/image?id={id}"
 
-  # 6. 视觉设备点检（测试服表 edc_uf_table1113；3 格：0=开机、1=换线、2=交班）
+  # 6. 视觉设备点检（测试服表 edc_uf_table1113；完整看板 3 格，首页图表仅统计开机，满 3 条即算检齐）
   - key: vision
     name: 视觉设备点检
     table: edc_uf_table1113
@@ -488,6 +488,8 @@ forms:
     inspectorField: field001
     unitField: field003
     unitMatch: exact
+    chartUnit: "0"
+    chartRequired: 3
     units:
       - code: "0"
         label: 开机

@@ -49,6 +49,12 @@ public final class FormSpec {
     /** 未开线状态在看板与明细中的展示文案。 */
     public String offLabel = "未开线";
 
+    /** 图表首页专用：仅统计指定单位 code 的记录数；为空表示按 units[] 逐格统计。 */
+    public String chartUnit = "";
+
+    /** 图表首页专用：配合 chartUnit 使用，每天满足该记录条数即算检齐。 */
+    public int chartRequired;
+
     /** 全局正常值白名单；每个结果/点检项可以有自己的白名单。 */
     public List<String> normal = new ArrayList<String>();
 
@@ -98,6 +104,16 @@ public final class FormSpec {
     /** 每天应检格数。 */
     public int required() {
         return units.size();
+    }
+
+    /** 图表首页是否启用「按指定单位记录条数达标」口径（如视觉设备只统计 3 条开机）。 */
+    public boolean hasChartQuota() {
+        return chartUnit != null && !chartUnit.isEmpty();
+    }
+
+    /** 图表首页每天应检格数。 */
+    public int chartRequired() {
+        return hasChartQuota() ? (chartRequired > 0 ? chartRequired : 1) : required();
     }
 
     /** 单位字段 + 额外匹配字段，用于拼出包含匹配的文本。 */
