@@ -154,7 +154,7 @@ function onChartLeave() {
     <div class="card-head">
       <div>
         <div class="card-title">近 {{ days }} 天未点检与异常趋势</div>
-        <div class="card-sub">点击日期节点可切换当日分布与下方问题清单的统计日期</div>
+        <div class="card-sub">点击日期节点可切换当日分布的统计日期</div>
       </div>
       <div class="legend">
         <span><i class="dot miss"></i>未点检</span>

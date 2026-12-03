@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { fetchChart, getConfigUrl } from '../api/checkboard';
 import ConfigBanner from '../components/ConfigBanner.vue';
 import DistBarChart from '../components/home/DistBarChart.vue';
-import IssueLists from '../components/home/IssueLists.vue';
 import IssuePieChart from '../components/home/IssuePieChart.vue';
 import KpiGrid from '../components/home/KpiGrid.vue';
 import TrendLineChart from '../components/home/TrendLineChart.vue';
@@ -124,15 +123,6 @@ function onSelectPieForm(formKey, formName) {
   });
 }
 
-function onOpenIssueUnit(params) {
-  openDetail({
-    form: params.form,
-    date: focusDate.value,
-    unit: params.unit,
-    title: params.title,
-  });
-}
-
 watch(
   () => route.query.date,
   (qDate) => {
@@ -203,12 +193,6 @@ onMounted(() => {
         :focus-date="data.date"
         :days="data.days || days"
         @select-date="onSelectTrendDate"
-      />
-
-      <IssueLists
-        :forms="data.forms"
-        :total="data.total"
-        @open-unit="onOpenIssueUnit"
       />
     </template>
 
