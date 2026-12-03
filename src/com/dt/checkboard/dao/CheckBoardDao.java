@@ -369,7 +369,6 @@ public class CheckBoardDao {
     private static String str(String s) {
         return s == null ? "" : s;
     }
-
     /**
      * 抽样某个字段最近一段时间的值域，用于发现配置与实际表单不一致。
      *

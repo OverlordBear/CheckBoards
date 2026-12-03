@@ -13,7 +13,6 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -27,8 +26,6 @@ import java.time.format.DateTimeParseException;
  *   <li>GET /api/checkboard/config</li>
  *   <li>GET /api/checkboard/image?id=</li>
  *   <li>GET /api/checkboard/imagedebug?id=</li>
- *   <li>GET /api/checkboard/page（图表首页）</li>
- *   <li>GET /api/checkboard/board（完整点检看板）</li>
  * </ul>
  */
 @Path("checkboard")
@@ -107,7 +104,7 @@ public class BoardApi {
 
     @GET
     @Path("/config")
-    @Produces(MediaType.APPLICATION_JSON)
+    @Produces(JSON_UTF8)
     public String config() {
         try {
             return service.config().toString();
@@ -258,16 +255,6 @@ public class BoardApi {
         }
     }
 
-    private static byte[] readAll(InputStream in) throws Exception {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) > 0) {
-            bos.write(buf, 0, n);
-        }
-        return bos.toByteArray();
-    }
-
     private static byte[] readAll(InputStream in, int maxBytes) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
@@ -312,37 +299,6 @@ public class BoardApi {
             return "image/bmp";
         }
         return "application/octet-stream";
-    }
-
-    @GET
-    @Path("/page")
-    @Produces("text/html;charset=UTF-8")
-    public Response page() {
-        return htmlPage("/com/dt/checkboard/web/home.html");
-    }
-
-    @GET
-    @Path("/board")
-    @Produces("text/html;charset=UTF-8")
-    public Response board() {
-        return htmlPage("/com/dt/checkboard/web/board.html");
-    }
-
-    private static Response htmlPage(String resourcePath) {
-        try (InputStream in = BoardApi.class.getResourceAsStream(resourcePath)) {
-            if (in == null) {
-                return Response.ok("<h3>缺少页面文件 classbean" + resourcePath + "</h3>")
-                        .type("text/html; charset=UTF-8").build();
-            }
-            return Response.ok(new String(readAll(in), StandardCharsets.UTF_8))
-                    .type("text/html; charset=UTF-8")
-                    .header("Cache-Control", "no-cache")
-                    .build();
-        } catch (Exception e) {
-            LogUtil.error("读取看板页面失败: " + resourcePath, e);
-            return Response.ok("<h3>读取页面失败: " + e.getMessage() + "</h3>")
-                    .type("text/html; charset=UTF-8").build();
-        }
     }
 
     /**

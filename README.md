@@ -6,7 +6,12 @@
 2. 哪些格子有异常、结果没填、或者属于补录？
 3. 今天有哪些人真正填了表？
 
-页面采用单文件 HTML（统一放在 `web/` 包下）：`/api/checkboard/page` 为异常与未检图表首页，`/api/checkboard/board` 为完整点检明细看板；数据接口是同一路径下的 JAX-RS 资源。
+项目已采用**前后端分离**结构：
+
+- **前端（`frontend/`）**：Vite + Vue 3（JavaScript）单页应用（Hash 路由），打包后静态部署到 E9 的 `ecology/spa/checkboard/`，更新前端**无需重启 OA**。
+- **后端（`src/`）**：JAX-RS 纯数据/图片接口，部署到 `ecology/classbean/`。
+  - `/spa/checkboard/#/`（或 `/spa/checkboard/index.html#/`）：异常与未检图表首页（`HomeView`）
+  - `/spa/checkboard/#/board`（或 `/spa/checkboard/index.html#/board`）：完整点检明细看板（`BoardView`）
 
 ---
 
@@ -100,8 +105,6 @@
 | GET | `/config` | 配置自检：列是否存在、单位值域、未识别值 |
 | GET | `/image?id=` | 图片代理：docid → `DocImageFile` 最新版本 → imagefileid |
 | GET | `/imagedebug?id=` | 图片解析诊断：列出该 docid 的所有版本与最终选中的 imagefileid |
-| GET | `/page` | 异常与未检图表首页（`web/home.html`） |
-| GET | `/board` | 完整单文件点检看板（`web/board.html`） |
 
 ### 日期参数
 
@@ -236,7 +239,19 @@
 
 ---
 
-## 七、部署
+## 七、开发与部署
+
+### 前端构建与部署（方案一：同域静态目录，无需重启 OA）
+
+```bash
+cd frontend
+npm install
+npm run build
+```
+
+把 `frontend/dist/` 下的全部文件覆盖到云 OA 测试服/正式服的 `ecology/spa/checkboard/` 即可直接生效（Resin 静态资源自动感知更新，无需重启 OA；页面访问路径上下文 `{ctx}` 会在运行时自动识别，无需额外环境配置文件）。
+
+### 后端部署
 
 1. 编译（需要 `dt-common.jar` 与 `dt-snakeyaml-2.7.jar`，和 ecology 依赖放在一起）：
 
@@ -250,25 +265,23 @@
 
 4. 把 `out/com` 覆盖到 `ecology/classbean/com`。
 
-5. 确认非 Java 文件真的进了 classbean：
+5. 确认配置文件真的进了 classbean：
 
    - `classbean/com/dt/checkboard/checkboard.yaml`（总控）
    - `classbean/com/dt/checkboard/checkboard-prod.yaml`（正式服）
    - `classbean/com/dt/checkboard/checkboard-test.yaml`（测试服）
-   - `classbean/com/dt/checkboard/web/home.html`（图表首页）
-   - `classbean/com/dt/checkboard/web/board.html`（完整看板）
 
    IDE 经常不复制非 java 文件，覆盖 `com` 后单独看一眼。
 
 6. （可选）执行 `table_sql/checkboard_index.sql`，给 11 张表的日期字段补索引。索引已存在会报 1061，忽略即可。
 
-7. 重启 E9（首次加入 `dt-snakeyaml-2.7.jar` 或改了 Java class 需要重启；以后只改 YAML 或切换 `active` 不用重启）。
+7. 重启 E9（首次加入 `dt-snakeyaml-2.7.jar` 或改了 Java class 需要重启；以后只改 YAML、切换 `active` 或更新前端 `ecology/spa/checkboard/` 均不用重启）。
 
 8. 验收顺序：
 
    - `/api/checkboard/config`：`profile` 与预期环境一致、`errors=[]`，11 张表 `columnsOk:true`，`unexpectedUnits` 为空。
-   - `/api/checkboard/page?date=2026-11-24`：图表首页应统计 8 张非记录表（22 格）的未点检与异常数据及趋势。
-   - `/api/checkboard/board?date=2026-11-24`：应为 **17/25**（叉车 1、焊机 2、产线 3、天车 3、压力 2、视觉 1、辊压线设备 3、关键参数 1、异常品质 1，其余 0）。
+   - `/spa/checkboard/#/?date=2026-11-24`：图表首页应统计 8 张非记录表（22 格）的未点检与异常数据及趋势。
+   - `/spa/checkboard/#/board?date=2026-11-24`：应为 **17/25**（叉车 1、焊机 2、产线 3、天车 3、压力 2、视觉 1、辊压线设备 3、关键参数 1、异常品质 1，其余 0）。
    - 右侧人员栏应出现当天填过表的人。
 
 ---
@@ -307,7 +320,7 @@
 ## 十、目录
 
 ```
-src/com/api/checkboard/BoardApi.java        REST 入口：summary/chart/detail/config/image/imagedebug/page/board
+src/com/api/checkboard/BoardApi.java        REST 入口：summary/chart/detail/config/image/imagedebug
 src/com/dt/checkboard/
   config/FormSpec.java                      单表契约（单位、结果、点检项）
   config/FormConfig.java                    配置加载、校验、5 秒热加载
@@ -317,8 +330,12 @@ src/com/dt/checkboard/
   checkboard.yaml                           总控配置（active 切换 prod/test）
   checkboard-prod.yaml                      正式服看板配置
   checkboard-test.yaml                      测试服看板配置
-  web/home.html                             异常与未检图表首页（原生 SVG）
-  web/board.html                            完整单文件点检看板
+frontend/                                   独立前端工程（Vite + Vue 3 + JavaScript）
+  vite.config.js                            仅配置 base: './' 与 es2015 构建目标
+  src/utils/request.js                      axios 实例与请求/响应拦截器
+  src/api/                                  看板业务接口封装（checkboard.js）
+  src/components/                           通用抽屉、灯箱、3 个 SVG 图表与看板卡片
+  src/views/                                HomeView（图表首页）与 BoardView（完整看板）
 正式服点检表数据/                            正式服 E9 导出，仅作字段对照（不再参与生成）
 测试服点检表数据/                            测试服 E9 导出，仅作字段对照（不再参与生成）
 table_sql/checkboard_index.sql              11 张表的日期索引

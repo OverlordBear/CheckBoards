@@ -1,13 +1,10 @@
 package com.dt.checkboard.config;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 /**
  * 一张点检表的契约。
- *
  * <p>监控平台只关心四件事：哪天、哪个应检单位、有没有记录、结果是否正常。
  * 点检人、班次、明细项都不参与完成判定。</p>
  */

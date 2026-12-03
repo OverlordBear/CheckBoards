@@ -1,0 +1,28 @@
+:root {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --ink: #18181b;
+  --ink-2: #52525b;
+  --ink-3: #71717a;
+  --brand: #18181b;
+  --brand-hover: #27272a;
+  --brand-fg: #ffffff;
+  --accent: #2563eb;
+  --miss: #f59e0b;
+  --miss-ink: #b45309;
+  --miss-bg: #fffbeb;
+  --miss-border: #fde68a;
+  --bad: #dc2626;
+  --bad-ink: #dc2626;
+  --bad-bg: #fef2f2;
+  --bad-border: #fecaca;
+  --ok-ink: #16a34a;
+  --ok-bg: #f0fdf4;
+  --ok-border: #bbf7d0;
+  --track: #f4f4f5;
+  --radius: 10px;
+  --radius-sm: 7px;
+}
