@@ -19,10 +19,13 @@ import java.util.Map;
  */
 public class CheckBoardDao {
 
+    private static final long SLOW_SQL_MS = 1000L;
+
     /**
      * 某个表单当天的原始记录行，只含判定需要的列。
      */
     public List<DayRow> rows(FormSpec f, String date) {
+        long t0 = System.currentTimeMillis();
         List<DayRow> list = new ArrayList<DayRow>();
         List<String> matchCols = f.matchColumns();
 
@@ -66,6 +69,7 @@ public class CheckBoardDao {
             LogUtil.error("查询 " + f.name + " 失败, sql=" + sql, e);
             throw new IllegalStateException("查询 " + f.name + " 失败: " + e.getMessage(), e);
         }
+        logSlow("rows", f, t0, list.size());
         return list;
     }
 
@@ -73,6 +77,7 @@ public class CheckBoardDao {
      * 某个表单在日期区间 [startDate, endDate] 内的轻量原始行（供图表趋势统计，只含日期/单位/时间/结果/停线）。
      */
     public List<DayRow> rangeRows(FormSpec f, String startDate, String endDate) {
+        long t0 = System.currentTimeMillis();
         List<DayRow> list = new ArrayList<DayRow>();
         List<String> matchCols = f.matchColumns();
 
@@ -104,6 +109,7 @@ public class CheckBoardDao {
             LogUtil.error("查询 " + f.name + " 区间数据失败, sql=" + sql, e);
             throw new IllegalStateException("查询 " + f.name + " 区间数据失败: " + e.getMessage(), e);
         }
+        logSlow("rangeRows", f, t0, list.size());
         return list;
     }
 
@@ -130,6 +136,7 @@ public class CheckBoardDao {
      * 因为原始值是「2号线」「三号」这类文本，SQL 等值匹配对不上。</p>
      */
     public List<CheckRecord> detail(FormSpec f, String date, String unit, int limit) {
+        long t0 = System.currentTimeMillis();
         List<CheckRecord> list = new ArrayList<CheckRecord>();
         List<Object> params = new ArrayList<Object>();
         boolean contains = f.containsMatch() && f.hasUnitField() && unit != null && !unit.isEmpty();
@@ -242,6 +249,7 @@ public class CheckBoardDao {
             LogUtil.error("查询 " + f.name + " 明细失败, sql=" + finalSql, e);
             throw new IllegalStateException("查询 " + f.name + " 明细失败: " + e.getMessage(), e);
         }
+        logSlow("detail", f, t0, list.size());
         return list;
     }
 
@@ -284,7 +292,9 @@ public class CheckBoardDao {
             rs.next();
             return "";
         } catch (Exception e) {
-            return e.getMessage() == null ? e.toString() : e.getMessage();
+            String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+            LogUtil.info("表结构自检失败 form=" + f.key + "(" + f.table + "): " + msg);
+            return msg;
         }
     }
 
@@ -295,6 +305,7 @@ public class CheckBoardDao {
      * 破坏原列边界（例如字段值本身带空格时）。</p>
      */
     public List<UnitValueCount> unitValueCounts(FormSpec f, String fromDate, int limit) {
+        long t0 = System.currentTimeMillis();
         List<UnitValueCount> list = new ArrayList<UnitValueCount>();
         List<String> matchCols = f.matchColumns();
         if (matchCols.isEmpty()) {
@@ -342,6 +353,7 @@ public class CheckBoardDao {
             }
             list.add(new UnitValueCount(FormSpec.joinParts(c.parts), c.parts, c.count));
         }
+        logSlow("unitValueCounts", f, t0, list.size());
         return list;
     }
 
@@ -366,6 +378,14 @@ public class CheckBoardDao {
         }
     }
 
+    private static void logSlow(String op, FormSpec f, long startMs, int count) {
+        long cost = System.currentTimeMillis() - startMs;
+        if (cost >= SLOW_SQL_MS) {
+            LogUtil.info("点检慢查询 op=" + op + ", form=" + f.name + "(" + f.table
+                    + "), 行数=" + count + ", 耗时=" + cost + "ms");
+        }
+    }
+
     private static String str(String s) {
         return s == null ? "" : s;
     }
@@ -375,6 +395,7 @@ public class CheckBoardDao {
      * @return 每个元素为 {值, 出现次数}
      */
     public List<String[]> distinct(FormSpec f, String field, String fromDate, int limit) {
+        long t0 = System.currentTimeMillis();
         List<String[]> list = new ArrayList<String[]>();
         if (field == null || field.isEmpty()) {
             return list;
@@ -393,6 +414,7 @@ public class CheckBoardDao {
         } catch (Exception e) {
             LogUtil.error("统计 " + f.key + "." + field + " 值域失败, sql=" + sql, e);
         }
+        logSlow("distinct." + field, f, t0, list.size());
         return list;
     }
 }

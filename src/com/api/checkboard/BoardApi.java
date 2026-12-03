@@ -128,6 +128,7 @@ public class BoardApi {
     @Path("/image")
     public Response image(@QueryParam("id") Integer id) {
         if (id == null || id <= 0) {
+            LogUtil.info("点检图片请求参数无效 id=" + id);
             return Response.status(Response.Status.BAD_REQUEST).build();
         }
         try {
@@ -148,6 +149,8 @@ public class BoardApi {
                         + ", imagefileid=" + imageFileId + ", type=" + type, null);
                 return Response.status(Response.Status.NOT_FOUND).build();
             }
+            LogUtil.info("点检图片读取成功 docid=" + id + ", imagefileid=" + imageFileId
+                    + ", type=" + type + ", bytes=" + data.length);
             return Response.ok(data)
                     .type(type)
                     .header("Cache-Control", "no-store")
@@ -179,6 +182,7 @@ public class BoardApi {
             res.put("rows", docImageRows(id));
             int imageFileId = latestImageFileId(id);
             res.put("imagefileid", imageFileId);
+            LogUtil.info("点检图片诊断 docid=" + id + ", imagefileid=" + imageFileId);
             if (imageFileId != 0) {
                 JSONObject latest = new JSONObject();
                 latest.put("imagefileid", imageFileId);
@@ -339,6 +343,7 @@ public class BoardApi {
     }
 
     private static Response badRequest(String message) {
+        LogUtil.info("点检看板参数拒绝: " + message);
         JSONObject res = new JSONObject();
         res.put("success", false);
         res.put("error", message);

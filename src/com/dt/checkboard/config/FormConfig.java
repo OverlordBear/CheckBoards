@@ -50,6 +50,9 @@ public final class FormConfig {
         current = load(resolveMaster());
         LogUtil.info("看板配置: " + current.source + "，表单 " + current.forms.size() + " 张"
                 + (current.errors.isEmpty() ? "" : "，配置错误 " + current.errors.size() + " 条"));
+        if (!current.errors.isEmpty()) {
+            LogUtil.error("看板配置校验失败: " + join(current.errors), null);
+        }
     }
 
     private FormConfig() {

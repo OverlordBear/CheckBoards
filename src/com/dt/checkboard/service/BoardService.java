@@ -48,12 +48,12 @@ public class BoardService {
     /**
      * @param force true 表示绕过缓存，用于用户主动点刷新
      */
-    public JSONObject summary(String date, boolean force) {
+    public JSONObject summary(String date, final boolean force) {
         final String day = date;
         return cached("s:" + day, force, new SupplierLike() {
             @Override
             public JSONObject build(FormConfig.Snapshot snap) {
-                return buildSummary(day, snap);
+                return buildSummary(day, force, snap);
             }
         });
     }
@@ -61,7 +61,7 @@ public class BoardService {
     /**
      * 图表首页数据：排除纯记录表，只统计「未点检」与「有异常」（未开线算已检且正常，忽略结果未填与未登记编号）。
      */
-    public JSONObject chart(String date, String endDate, int days, boolean force) {
+    public JSONObject chart(String date, String endDate, int days, final boolean force) {
         final int span = days <= 0 ? 7 : Math.min(days, 30);
         LocalDate focus = LocalDate.parse(date);
         LocalDate winEnd = (endDate == null || endDate.isEmpty()) ? focus : LocalDate.parse(endDate);
@@ -78,7 +78,7 @@ public class BoardService {
         return cached(cacheKey, force, new SupplierLike() {
             @Override
             public JSONObject build(FormConfig.Snapshot snap) {
-                return buildChart(focusStr, finalStart, startStr, endStr, span, snap);
+                return buildChart(focusStr, finalStart, startStr, endStr, span, force, snap);
             }
         });
     }
@@ -104,7 +104,8 @@ public class BoardService {
         JSONObject build(FormConfig.Snapshot snap);
     }
 
-    private JSONObject buildSummary(String date, FormConfig.Snapshot snap) {
+    private JSONObject buildSummary(String date, boolean force, FormConfig.Snapshot snap) {
+        long t0 = System.currentTimeMillis();
         JSONArray forms = new JSONArray();
         int required = 0;
         int done = 0;
@@ -242,6 +243,10 @@ public class BoardService {
                 }
                 item.put("late", fLate);
                 item.put("orphan", orphan);
+                if (orphan > 0) {
+                    LogUtil.info("点检汇总未登记编号 form=" + f.name + "(" + f.key + "), date="
+                            + date + ", count=" + orphan);
+                }
                 item.put("missing", missing);
                 item.put("cells", cells);
             } catch (Exception e) {
@@ -282,11 +287,15 @@ public class BoardService {
         res.put("inspectorMissing", missingInspector);
         res.put("configErrors", strings(snap.errors));
         res.put("reloadError", FormConfig.reloadError());
+        LogUtil.info("看板汇总查询完成 date=" + date + ", force=" + force + ", profile=" + snap.profile
+                + ", 应检=" + required + ", 已检=" + done + ", 异常=" + bad + ", 未开线=" + off
+                + ", 补录=" + late + ", 记录=" + personRows + ", 耗时=" + (System.currentTimeMillis() - t0) + "ms");
         return res;
     }
 
     private JSONObject buildChart(String focusDate, LocalDate winStart, String startDate,
-                                  String endDate, int span, FormConfig.Snapshot snap) {
+                                  String endDate, int span, boolean force, FormConfig.Snapshot snap) {
+        long t0 = System.currentTimeMillis();
         String[] dayDates = new String[span];
         String[] dayWeekdays = new String[span];
         Map<String, Integer> dayIndex = new LinkedHashMap<String, Integer>();
@@ -529,6 +538,10 @@ public class BoardService {
         res.put("forms", formArr);
         res.put("configErrors", strings(snap.errors));
         res.put("reloadError", FormConfig.reloadError());
+        LogUtil.info("看板图表统计完成 date=" + focusDate + ", 区间=" + startDate + "~" + endDate
+                + ", 天数=" + span + ", force=" + force + ", 表=" + formArr.size()
+                + ", 未检=" + totalMissing + ", 异常=" + focusBad
+                + ", 耗时=" + (System.currentTimeMillis() - t0) + "ms");
         return res;
     }
 
@@ -606,9 +619,11 @@ public class BoardService {
     }
 
     public JSONObject detail(String key, String date, String unit, int limit) {
+        long t0 = System.currentTimeMillis();
         JSONObject res = new JSONObject();
         FormSpec f = FormConfig.form(key);
         if (f == null) {
+            LogUtil.info("看板明细查询：未知表单 key=" + key);
             res.put("success", false);
             res.put("error", "没有这张表单: " + key);
             return res;
@@ -723,8 +738,12 @@ public class BoardService {
             res.put("limit", max);
             res.put("pendingItems", strings(f.pendingItems));
             res.put("records", records);
+            LogUtil.info("看板明细查询完成 form=" + f.key + ", date=" + date
+                    + ", unit=" + (unit == null ? "" : unit)
+                    + ", 记录=" + rows.size() + " 条, 耗时=" + (System.currentTimeMillis() - t0) + "ms");
             return res;
         } catch (Exception e) {
+            LogUtil.error("看板明细查询异常 form=" + f.key + ", date=" + date + ", unit=" + unit, e);
             res.put("success", false);
             res.put("error", message(e));
             return res;
@@ -735,6 +754,7 @@ public class BoardService {
      * 配置自检：字段是否存在、实际值域与配置是否一致。让"配置错"在页面上可见。
      */
     public JSONObject config() {
+        long t0 = System.currentTimeMillis();
         FormConfig.Snapshot snap = FormConfig.get();
         String from = LocalDate.now().minusDays(30).toString();
         JSONArray forms = new JSONArray();
@@ -762,6 +782,7 @@ public class BoardService {
             item.put("columnsOk", columnError.isEmpty());
             if (!columnError.isEmpty()) {
                 item.put("columnError", columnError);
+                LogUtil.info("配置自检列异常 form=" + f.key + ", table=" + f.table + ", error=" + columnError);
             } else {
                 JSONArray unexpected = new JSONArray();
                 JSONArray unitValues = new JSONArray();
@@ -802,6 +823,8 @@ public class BoardService {
         res.put("errors", strings(snap.errors));
         res.put("reloadError", FormConfig.reloadError());
         res.put("forms", forms);
+        LogUtil.info("看板配置自检完成 profile=" + snap.profile + ", 表单=" + snap.forms.size()
+                + ", 错误=" + snap.errors.size() + ", 耗时=" + (System.currentTimeMillis() - t0) + "ms");
         return res;
     }
 
