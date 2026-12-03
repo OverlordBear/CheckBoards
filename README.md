@@ -166,12 +166,13 @@
 
 ## 五、页面
 
-- 左侧是汇总卡 + 11 张表单卡片，右侧是**当天已填写人员**。
+- **图表首页（`/spa/checkboard/#/`）**：按极简线性风格展示非纯记录表（8 张表、22 格）的异常与未点检概览，包括顶部 KPI 指标、当日各表未点检与异常分布柱状图、近 7/14 天各表贡献占比饼图、近 7/14 天趋势折线图；点击柱状图或饼图可打开当日明细抽屉，点击趋势节点可切换查看日期。
+- **完整看板（`/spa/checkboard/#/board`）**：左侧是汇总卡 + 11 张表单卡片，右侧是**当天已填写人员**。
 - 点任意已检格子 → 该单位当天明细。
 - 卡片右下角「**查看全部数据**」→ 该表当天所有记录，包含没有匹配上单位的记录，用来核对遗漏。
 - 明细里的图片可以直接点开放大；`imageUrl` 统一走 `/api/checkboard/image?id={id}`（`{id}` 是表单里的 docid，服务端再解析成 imagefileid）。
 - 切日期、连开两个明细都有请求序号保护，旧响应不会覆盖新内容。
-- 卡片脚注：记录条数、补录格数、未登记编号条数、结果未填格数。
+- 卡片脚注：记录条数、未开线格数、补录格数、未登记编号条数、结果未填格数。
 
 ### 图片解析
 
@@ -273,11 +274,9 @@ npm run build
 
    IDE 经常不复制非 java 文件，覆盖 `com` 后单独看一眼。
 
-6. （可选）执行 `table_sql/checkboard_index.sql`，给 11 张表的日期字段补索引。索引已存在会报 1061，忽略即可。
+6. 重启 E9（首次加入 `dt-snakeyaml-2.7.jar` 或改了 Java class 需要重启；以后只改 YAML、切换 `active` 或更新前端 `ecology/spa/checkboard/` 均不用重启）。
 
-7. 重启 E9（首次加入 `dt-snakeyaml-2.7.jar` 或改了 Java class 需要重启；以后只改 YAML、切换 `active` 或更新前端 `ecology/spa/checkboard/` 均不用重启）。
-
-8. 验收顺序：
+7. 验收顺序：
 
    - `/api/checkboard/config`：`profile` 与预期环境一致、`errors=[]`，11 张表 `columnsOk:true`，`unexpectedUnits` 为空。
    - `/spa/checkboard/#/?date=2026-11-24`：图表首页应统计 8 张非记录表（22 格）的未点检与异常数据及趋势。
@@ -335,9 +334,9 @@ frontend/                                   独立前端工程（Vite + Vue 3 + 
   src/utils/request.js                      axios 实例与请求/响应拦截器
   src/api/                                  看板业务接口封装（checkboard.js）
   src/components/                           通用抽屉、灯箱、3 个 SVG 图表与看板卡片
+  src/styles/                               全局主题 tokens 与极简线性样式
   src/views/                                HomeView（图表首页）与 BoardView（完整看板）
 正式服点检表数据/                            正式服 E9 导出，仅作字段对照（不再参与生成）
 测试服点检表数据/                            测试服 E9 导出，仅作字段对照（不再参与生成）
-table_sql/checkboard_index.sql              11 张表的日期索引
 ```
 # CheckBoards
